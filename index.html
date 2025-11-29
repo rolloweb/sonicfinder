@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Sonic Fingerprint MVP</title>
+<meta charset="UTF-8" />
+<style>
+body { font-family: Arial, sans-serif; margin: 40px; }
+button { padding: 10px 20px; margin: 10px; font-size: 16px; cursor: pointer; }
+#track { margin-top: 20px; }
+</style>
+</head>
+
+<body>
+
+<h2>Sonic Fingerprint MVP</h2>
+
+<p>Paste your Spotify access token:</p>
+<input id="token" style="width: 80%;" placeholder="Bearer token here" />
+
+<br><br>
+
+<button onclick="start()">Start</button>
+
+<div id="track"></div>
+
+<script>
+let token = "";
+let liked = [];
+let fingerprints = {
+  tempo: 0,
+  energy: 0,
+  valence: 0
+};
+
+let testTracks = [
+  "3YO2u1E3KDCjehECnQWsjt", // Sneaker Pimps 6 Underground
+  "2v3cF5P2ZkQWdXG8CDYwzU", // Massive Attack Teardrop
+  "4E5cAbbKqZpzCF7d1gdQac", // Portishead Roads
+  "6oBm8HB0yfrIc9DHh9f75P", // Washed Out Feel It All Around
+  "2qD2dD24EWSzLC76yoMy06"  // Rhye Open
+];
+
+async function start() {
+  token = document.getElementById("token").value.trim();
+  showTrack(0);
+}
+
+function showTrack(i) {
+  if (i >= testTracks.length) {
+    recommend();
+    return;
+  }
+
+  let id = testTracks[i];
+  fetch("https://api.spotify.com/v1/tracks/" + id, {
+    headers: { Authorization: token }
+  })
+    .then(r => r.json())
+    .then(data => {
+      document.getElementById("track").innerHTML = `
+        <h3>${data.name}</h3>
+        <p>${data.artists[0].name}</p>
+        <audio controls src="${data.preview_url}"></audio><br>
+        <button onclick="likeTrack('${id}', ${i})">Like</button>
+        <button onclick="skipTrack(${i})">Skip</button>
+      `;
+    });
+}
+
+async function likeTrack(id, i) {
+  liked.push(id);
+  let features = await getFeatures(id);
+
+  fingerprints.tempo += features.tempo;
+  fingerprints.energy += features.energy;
+  fingerprints.valence += features.valence;
+
+  skipTrack(i);
+}
+
+function skipTrack(i) {
+  showTrack(i + 1);
+}
+
+async function getFeatures(id) {
+  let r = await fetch("https://api.spotify.com/v1/audio-features/" + id, {
+    headers: { Authorization: token }
+  });
+  return r.json();
+}
+
+async function recommend() {
+  if (liked.length === 0) {
+    document.getElementById("track").innerHTML =
+      "<p>No likes recorded. Hard to build a fingerprint.</p>";
+    return;
+  }
+
+  let count = liked.length;
+  let avgTempo = fingerprints.tempo / count;
+  let avgEnergy = fingerprints.energy / count;
+  let avgValence = fingerprints.valence / count;
+
+  let url =
+    "https://api.spotify.com/v1/recommendations" +
+    "?seed_tracks=" +
+    liked[0] +
+    "&min_tempo=" +
+    (avgTempo - 10) +
+    "&max_tempo=" +
+    (avgTempo + 10) +
+    "&target_energy=" +
+    avgEnergy +
+    "&target_valence=" +
+    avgValence +
+    "&limit=5";
+
+  let r = await fetch(url, { headers: { Authorization: token } });
+  let data = await r.json();
+
+  let rec = data.tracks[0];
+
+  document.getElementById("track").innerHTML = `
+    <h3>Your Persona Track Suggestion</h3>
+    <p>${rec.name}</p>
+    <p>${rec.artists[0].name}</p>
+    <audio controls src="${rec.preview_url}"></audio>
+  `;
+}
+</script>
+</body>
+</html>
